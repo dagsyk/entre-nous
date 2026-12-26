@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Entre Nous — Messagerie Instantanée</title>
+    <!-- En production, vous pouvez déplacer le bloc <style> dans public/css/style.css -->
+    <style>
+        :root {
+            --bg-app: #f1f5f9;
+            --bg-panel: #ffffff;
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+            --msg-me: #2563eb;
+            --msg-other: #e2e8f0;
+            --online: #22c55e;
+            --offline: #94a3b8;
+            --danger: #ef4444;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+        body { background: var(--bg-app); color: var(--text-main); height: 100vh; display: flex; align-items: center; justify-content: center; }
+
+        /* Utilitaire pour masquer/afficher les vues */
+        .hidden { display: none !important; }
+
+        /* 1. ÉCRAN DE CONNEXION */
+        .login-card {
+            background: var(--bg-panel); padding: 2.5rem; border-radius: 16px;
+            width: 100%; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+        }
+        .login-card h1 { font-size: 1.75rem; margin-bottom: 0.5rem; color: var(--primary); }
+        .login-card p { color: var(--text-muted); margin-bottom: 1.5rem; font-size: 0.95rem; }
+        .form-group { margin-bottom: 1rem; }
+        .form-group label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem; }
+        .form-group input, .form-group select {
+            width: 100%; padding: 0.65rem 0.85rem; border: 1px solid var(--border);
+            border-radius: 8px; font-size: 0.95rem; outline: none;
+        }
+        .form-group input:focus { border-color: var(--primary); }
+        .btn {
+            width: 100%; padding: 0.7rem 1rem; border: none; border-radius: 8px;
+            background: var(--primary); color: white; font-weight: 600; cursor: pointer; font-size: 0.95rem;
+        }
+        .btn:hover { background: var(--primary-hover); }
+        .btn-secondary { background: #e2e8f0; color: var(--text-main); }
+        .btn-secondary:hover { background: #cbd5e1; }
+        .btn-danger { background: var(--danger); color: white; padding: 0.35rem 0.65rem; font-size: 0.8rem; width: auto; }
+        .btn-sm { padding: 0.35rem 0.65rem; font-size: 0.8rem; width: auto; }
+        .error-msg { color: var(--danger); font-size: 0.85rem; margin-top: 0.75rem; min-height: 1.2em; }
+
+        /* 2. INTERFACE PRINCIPALE (CHAT) */
+        .app-container {
+            display: flex; width: 100%; height: 100vh; max-width: 1400px;
+            background: var(--bg-panel); box-shadow: 0 0 20px rgba(0,0,0,0.05);
+        }
+
+        /* Barre latérale */
+        .sidebar {
+            width: 280px; border-right: 1px solid var(--border); display: flex; flex-direction: column;
+            background: #f8fafc;
+        }
+        .sidebar-header {
+            padding: 1.25rem; border-bottom: 1px solid var(--border); display: flex;
+            justify-content: space-between; align-items: center;
+        }
+        .sidebar-header h2 { font-size: 1.15rem; color: var(--primary); }
+        .current-user { padding: 0.85rem 1.25rem; border-bottom: 1px solid var(--border); font-size: 0.88rem; background: #fff; }
+        .current-user strong { display: block; }
+        .current-user span { color: var(--text-muted); font-size: 0.8rem; }
+
+        .conv-list { flex: 1; overflow-y: auto; padding: 0.75rem; }
+        .conv-title { font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin: 0.75rem 0.5rem 0.4rem; }
+        .conv-item {
+            display: flex; align-items: center; gap: 0.65rem; padding: 0.65rem 0.75rem;
+            border-radius: 8px; cursor: pointer; font-size: 0.92rem; margin-bottom: 0.25rem;
+        }
+        .conv-item:hover { background: #e2e8f0; }
+        .conv-item.active { background: var(--primary); color: white; font-weight: 600; }
+        .status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--offline); flex-shrink: 0; }
+        .status-dot.online { background: var(--online); }
+
+        .sidebar-footer { padding: 0.85rem; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.5rem; }
+
+        /* Zone de chat */
+        .chat-area { flex: 1; display: flex; flex-direction: column; height: 100%; }
+        .chat-header {
+            padding: 1.15rem 1.5rem; border-bottom: 1px solid var(--border);
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .chat-header h3 { font-size: 1.1rem; }
+        .messages-box {
+            flex: 1; overflow-y: auto; padding: 1.5rem; display: flex;
+            flex-direction: column; gap: 0.85rem; background: #f8fafc;
+        }
+        .msg { max-width: 70%; padding: 0.65rem 1rem; border-radius: 12px; font-size: 0.94rem; line-height: 1.4; }
+        .msg.me { align-self: flex-end; background: var(--msg-me); color: white; border-bottom-right-radius: 2px; }
+        .msg.other { align-self: flex-start; background: var(--msg-other); color: var(--text-main); border-bottom-left-radius: 2px; }
+        .msg.notif {
+            align-self: center; background: #fef3c7; color: #92400e;
+            font-size: 0.82rem; padding: 0.35rem 0.85rem; border-radius: 999px;
+        }
+        .msg-meta { font-size: 0.72rem; opacity: 0.75; margin-bottom: 0.2rem; display: flex; justify-content: space-between; gap: 1rem; }
+        .chat-form {
+            display: flex; gap: 0.75rem; padding: 1rem 1.5rem; border-top: 1px solid var(--border); background: #fff;
+        }
+        .chat-form input {
+            flex: 1; padding: 0.7rem 1rem; border: 1px solid var(--border); border-radius: 999px; outline: none; font-size: 0.95rem;
+        }
+        .chat-form input:focus { border-color: var(--primary); }
+        .chat-form button { width: auto; border-radius: 999px; padding: 0.7rem 1.5rem; }
+        .btn-attach {
+            background: #e2e8f0; color: var(--text-main); border: none; border-radius: 50%;
+            width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;
+            cursor: pointer; font-size: 1.15rem; flex-shrink: 0;
+        }
+        .btn-attach:hover { background: #cbd5e1; }
+        .msg-img { max-width: 240px; max-height: 240px; border-radius: 8px; margin-top: 0.35rem; display: block; cursor: pointer; }
+        .msg-file {
+            display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.35rem;
+            padding: 0.4rem 0.7rem; border-radius: 8px; background: rgba(0,0,0,0.08);
+            color: inherit; text-decoration: none; font-size: 0.85rem; font-weight: 500;
+        }
+        .msg.me .msg-file { background: rgba(255,255,255,0.2); color: white; }
+
+        /* 3. MODALE ADMINISTRATION */
+        .modal-backdrop {
+            position: fixed; inset: 0; background: rgba(15,23,42,0.5);
+            display: flex; align-items: center; justify-content: center; z-index: 100;
+        }
+        .modal {
+            background: white; width: 95%; max-width: 720px; max-height: 90vh;
+            overflow-y: auto; border-radius: 14px; padding: 1.5rem; box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+        table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.88rem; }
+        th, td { text-align: left; padding: 0.6rem; border-bottom: 1px solid var(--border); }
+        th { background: #f8fafc; font-weight: 600; }
+        .admin-form { background: #f8fafc; padding: 1rem; border-radius: 8px; border: 1px solid var(--border); margin-top: 1rem; }
+        .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem; }
+    </style>
+</head>
+<body>
+
+    <!-- VUE 1 : CONNEXION -->
+    <div id="viewLogin" class="login-card">
+        <h1>Entre Nous</h1>
+        <p>Connectez-vous pour rejoindre la messagerie.</p>
+        <form id="formLogin">
+            <div class="form-group">
+                <label for="loginIdent">Identifiant</label>
+                <input type="text" id="loginIdent" placeholder="ex: admin" required>
+            </div>
+            <div class="form-group">
+                <label for="loginMdp">Mot de passe</label>
+                <input type="password" id="loginMdp" placeholder="••••••••" required>
+            </div>
+            <button type="submit" class="btn">Se connecter</button>
+            <div id="loginError" class="error-msg"></div>
+        </form>
+    </div>
+
+    <!-- VUE 2 : APPLICATION PRINCIPALE -->
+    <div id="viewApp" class="app-container hidden">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>Entre Nous</h2>
+            </div>
+            <div class="current-user">
+                <strong id="meNom">Utilisateur</strong>
+                <span id="meRole">Membre</span>
+            </div>
+            <div class="conv-list">
+                <div class="conv-title">Discussions</div>
+                <div id="convGeneral" class="conv-item active" onclick="ouvrir('general')">
+                    <span># Discussion générale</span>
+                </div>
+                <div class="conv-title">Membres</div>
+                <div id="listeUsers"></div>
+            </div>
+            <div class="sidebar-footer">
+                <button id="btnAdmin" class="btn btn-secondary hidden" onclick="ouvrirAdmin()">Administration</button>
+                <button id="btnLogout" class="btn btn-danger" style="width:100%" onclick="quitter()">Déconnexion</button>
+            </div>
+        </aside>
+
+        <main class="chat-area">
+            <header class="chat-header">
+                <h3 id="chatTitle"># Discussion générale</h3>
+                <span id="chatSubtitle" style="font-size:0.85rem; color:var(--text-muted)">Visible par tous</span>
+            </header>
+            <div id="messagesBox" class="messages-box"></div>
+            <form id="formMsg" class="chat-form">
+                <input type="file" id="inputFile" class="hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip">
+                <button type="button" class="btn-attach" title="Envoyer une photo ou un document" onclick="document.getElementById('inputFile').click()">📎</button>
+                <input type="text" id="inputMsg" placeholder="Écrivez votre message..." autocomplete="off" maxlength="2000">
+                <button type="submit" class="btn">Envoyer</button>
+            </form>
+        </main>
+    </div>
+
+    <!-- MODALE : ADMINISTRATION DES UTILISATEURS -->
+    <div id="modalAdmin" class="modal-backdrop hidden">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Administration des utilisateurs</h3>
+                <button class="btn btn-secondary btn-sm" onclick="fermerAdmin()">Fermer</button>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Nom</th>
+                        <th>Identifiant</th>
+                        <th>Rôle</th>
+                        <th>Statut</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="corpsAdmin"></tbody>
+            </table>
+
+            <form id="formUser" class="admin-form">
+                <h4 id="formUserTitle" style="margin-bottom:0.75rem;">Ajouter un utilisateur</h4>
+                <input type="hidden" id="editUserId">
+                <div class="form-row">
+                    <div class="form-group" style="margin:0">
+                        <label>Nom complet</label>
+                        <input type="text" id="uNom" required>
+                    </div>
+                    <div class="form-group" style="margin:0">
+                        <label>Identifiant</label>
+                        <input type="text" id="uIdent" required>
+                    </div>
+                    <div class="form-group" style="margin:0">
+                        <label>Mot de passe</label>
+                        <input type="password" id="uMdp" placeholder="Requis à la création">
+                    </div>
+                    <div class="form-group" style="margin:0">
+                        <label>Rôle</label>
+                        <select id="uRole">
+                            <option value="user">user</option>
+                            <option value="admin">admin</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="display:flex; gap:0.5rem;">
+                    <button type="submit" class="btn btn-sm">Enregistrer</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="resetFormUser()">Annuler</button>
+                </div>
+                <div id="adminError" class="error-msg"></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Chargement obligatoire de Socket.IO AVANT app.js (consigne du PDF) -->
+    <script src="/socket.io/socket.io.js"></script>
+
+    <!-- En production, vous pouvez déplacer ce bloc <script> dans public/js/app.js -->
+    <script>
+        // État global de l'application
+        let currentUser = null;
+        let usersList = [];
+        let activeConv = 'general';
+        let socket = null;
+
+        // Références DOM
+        const viewLogin = document.getElementById('viewLogin');
+        const viewApp = document.getElementById('viewApp');
+        const formLogin = document.getElementById('formLogin');
+        const loginError = document.getElementById('loginError');
+        const formMsg = document.getElementById('formMsg');
+        const inputMsg = document.getElementById('inputMsg');
+        const messagesBox = document.getElementById('messagesBox');
+        const listeUsers = document.getElementById('listeUsers');
+        const btnAdmin = document.getElementById('btnAdmin');
+        const modalAdmin = document.getElementById('modalAdmin');
+        const corpsAdmin = document.getElementById('corpsAdmin');
+        const formUser = document.getElementById('formUser');
+
+        // Formate la clé privée selon le contrat : [idA, idB].sort().join('-')
+        function privateKey(idA, idB) {
+            return [Number(idA), Number(idB)].sort((a, b) => a - b).join('-');
+        }
+
+        function getUserName(id) {
+            const u = usersList.find(x => Number(x.id) === Number(id));
+            return u ? u.nom : `Utilisateur #${id}`;
+        }
+
+        // 1. CONNEXION (formLogin.onsubmit)
+        formLogin.onsubmit = async (e) => {
+            e.preventDefault();
+            loginError.textContent = '';
+            const ident = document.getElementById('loginIdent').value.trim();
+            const mdp = document.getElementById('loginMdp').value;
+
+            try {
+                const res = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ident, mdp })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Erreur de connexion');
+
+                currentUser = data.user;
+                apresConnexion();
+            } catch (err) {
+                loginError.textContent = err.message;
+            }
+        };
+
+        // 2. APRÈS CONNEXION : chargement utilisateurs + Socket.IO
+        async function apresConnexion() {
+            viewLogin.classList.add('hidden');
+            viewApp.classList.remove('hidden');
+
+            document.getElementById('meNom').textContent = currentUser.nom;
+            document.getElementById('meRole').textContent = currentUser.role === 'admin' ? 'Administrateur' : 'Membre';
+            if (currentUser.role === 'admin') btnAdmin.classList.remove('hidden');
+            else btnAdmin.classList.add('hidden');
+
+            await chargerUtilisateurs();
+            connecterSocket();
+            await ouvrir('general');
+        }
+
+        // 3. CHARGEMENT DES UTILISATEURS (GET /api/users)
+        async function chargerUtilisateurs() {
+            const res = await fetch('/api/users');
+            if (!res.ok) return;
+            const data = await res.json();
+            usersList = data.users || [];
+            afficherListeUsers();
+            if (!modalAdmin.classList.contains('hidden')) afficherTableauAdmin();
+        }
+
+        function afficherListeUsers() {
+            listeUsers.innerHTML = '';
+            usersList.forEach(u => {
+                if (Number(u.id) === Number(currentUser.id)) return;
+                const convKey = privateKey(currentUser.id, u.id);
+                const div = document.createElement('div');
+                div.className = `conv-item ${activeConv === convKey ? 'active' : ''}`;
+                div.onclick = () => ouvrir(convKey);
+                div.innerHTML = `
+                    <span class="status-dot ${u.enLigne ? 'online' : ''}"></span>
+                    <span>${u.nom} ${u.actif ? '' : '(inactif)'}</span>
+                `;
+                listeUsers.appendChild(div);
+            });
+        }
+
+        // 4. TEMPS RÉEL SOCKET.IO
+        function connecterSocket() {
+            if (socket) socket.disconnect();
+            socket = io();
+
+            socket.on('message:nouveau', (m) => {
+                if (m.conversation === activeConv) {
+                    ajouterMessageDOM(m);
+                }
+            });
+
+            socket.on('presence', ({ id, enLigne }) => {
+                const u = usersList.find(x => Number(x.id) === Number(id));
+                if (u) {
+                    u.enLigne = enLigne;
+                    afficherListeUsers();
+                }
+            });
+
+            socket.on('notification', (notif) => {
+                if (activeConv === 'general') {
+                    ajouterNotification(notif.texte);
+                }
+                chargerUtilisateurs();
+            });
+        }
+
+        // 5. OUVRIR UNE CONVERSATION (ouvrir())
+        async function ouvrir(conv) {
+            activeConv = conv;
+            document.getElementById('convGeneral').classList.toggle('active', conv === 'general');
+            afficherListeUsers();
+
+            if (conv === 'general') {
+                document.getElementById('chatTitle').textContent = '# Discussion générale';
+                document.getElementById('chatSubtitle').textContent = 'Visible par tous';
+            } else {
+                const otherId = conv.split('-').map(Number).find(id => id !== Number(currentUser.id));
+                document.getElementById('chatTitle').textContent = getUserName(otherId);
+                document.getElementById('chatSubtitle').textContent = 'Conversation privée';
+            }
+
+            messagesBox.innerHTML = '';
+            const res = await fetch(`/api/messages/${conv}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            (data.messages || []).forEach(m => ajouterMessageDOM(m));
+        }
+
+        function ajouterMessageDOM(m) {
+            const isMe = Number(m.de) === Number(currentUser.id);
+            const dateStr = new Date(m.date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+            let mediaHtml = '';
+            if (m.fichierUrl) {
+                const isImage = /\.(png|jpe?g|gif|webp|bmp)$/i.test(m.fichierUrl);
+                if (isImage) {
+                    mediaHtml = `<a href="${m.fichierUrl}" target="_blank" rel="noopener"><img src="${m.fichierUrl}" alt="${m.fichierNom || 'image'}" class="msg-img"></a>`;
+                } else {
+                    mediaHtml = `<a href="${m.fichierUrl}" target="_blank" rel="noopener" download="${m.fichierNom || ''}" class="msg-file">📄 ${m.fichierNom || 'Télécharger le document'}</a>`;
+                }
+            }
+            const texteHtml = m.texte ? `<div>${m.texte}</div>` : '';
+            const div = document.createElement('div');
+            div.className = `msg ${isMe ? 'me' : 'other'}`;
+            div.innerHTML = `
+                <div class="msg-meta">
+                    <strong>${isMe ? 'Vous' : getUserName(m.de)}</strong>
+                    <span>${dateStr}</span>
+                </div>
+                ${texteHtml}
+                ${mediaHtml}
+            `;
+            messagesBox.appendChild(div);
+            messagesBox.scrollTop = messagesBox.scrollHeight;
+        }
+        // 6. ENVOI DE MESSAGE OU DE FICHIER (formMsg.onsubmit)
+        const inputFile = document.getElementById('inputFile');
+
+        inputFile.onchange = async () => {
+            if (!inputFile.files.length) return;
+            const formData = new FormData();
+            formData.append('fichier', inputFile.files[0]);
+            formData.append('conversation', activeConv);
+            formData.append('texte', inputMsg.value.trim());
+
+            try {
+                const res = await fetch('/api/upload', { method: 'POST', body: formData });
+                if (!res.ok) {
+                    const data = await res.json();
+                    ajouterNotification(data.message || 'Erreur lors de l’envoi du fichier.');
+                } else {
+                    inputMsg.value = '';
+                }
+            } catch (err) {
+                ajouterNotification('Erreur réseau lors de l’envoi du fichier.');
+            }
+            inputFile.value = '';
+        };
+
+        formMsg.onsubmit = (e) => {
+            e.preventDefault();
+            const texte = inputMsg.value.trim();
+            if (!texte || !socket) return;
+            socket.emit('message:envoyer', { conversation: activeConv, texte });
+            inputMsg.value = '';
+        };
+
+        // 7. DÉCONNEXION (quitter())
+        async function quitter() {
+            await fetch('/api/auth/logout', { method: 'POST' });
+            if (socket) socket.disconnect();
+            currentUser = null;
+            viewApp.classList.add('hidden');
+            viewLogin.classList.remove('hidden');
+            formLogin.reset();
+        }
+
+        // 8. ADMINISTRATION (tableau(), formUser.onsubmit, modifier/supprimer)
+        async function ouvrirAdmin() {
+            modalAdmin.classList.remove('hidden');
+            await chargerUtilisateurs();
+        }
+
+        function fermerAdmin() {
+            modalAdmin.classList.add('hidden');
+            resetFormUser();
+        }
+
+        function afficherTableauAdmin() {
+            corpsAdmin.innerHTML = '';
+            usersList.forEach(u => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${u.nom}</td>
+                    <td>${u.ident || '-'}</td>
+                    <td>${u.role || '-'}</td>
+                    <td>${u.actif ? 'Actif' : 'Désactivé'}</td>
+                    <td>
+                        <button class="btn btn-secondary btn-sm" onclick="editerUser(${u.id})">Éditer</button>
+                        <button class="btn btn-sm" style="background:#f59e0b" onclick="toggleActif(${u.id}, ${!u.actif})">${u.actif ? 'Désactiver' : 'Activer'}</button>
+                        <button class="btn btn-danger btn-sm" onclick="supprimerUser(${u.id})">Suppr.</button>
+                    </td>
+                `;
+                corpsAdmin.appendChild(tr);
+            });
+        }
+
+        function editerUser(id) {
+            const u = usersList.find(x => Number(x.id) === Number(id));
+            if (!u) return;
+            document.getElementById('editUserId').value = u.id;
+            document.getElementById('uNom').value = u.nom;
+            document.getElementById('uIdent').value = u.ident;
+            document.getElementById('uMdp').value = '';
+            document.getElementById('uRole').value = u.role;
+            document.getElementById('formUserTitle').textContent = `Modifier ${u.nom}`;
+        }
+
+        function resetFormUser() {
+            formUser.reset();
+            document.getElementById('editUserId').value = '';
+            document.getElementById('formUserTitle').textContent = 'Ajouter un utilisateur';
+            document.getElementById('adminError').textContent = '';
+        }
+
+        formUser.onsubmit = async (e) => {
+            e.preventDefault();
+            const errBox = document.getElementById('adminError');
+            errBox.textContent = '';
+            const id = document.getElementById('editUserId').value;
+            const payload = {
+                nom: document.getElementById('uNom').value.trim(),
+                ident: document.getElementById('uIdent').value.trim(),
+                role: document.getElementById('uRole').value
+            };
+            const mdp = document.getElementById('uMdp').value;
+            if (mdp) payload.mdp = mdp;
+
+            const url = id ? `/api/users/${id}` : '/api/users';
+            const method = id ? 'PUT' : 'POST';
+
+            const res = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                errBox.textContent = data.message || 'Erreur';
+                return;
+            }
+            resetFormUser();
+            await chargerUtilisateurs();
+        };
+
+        async function toggleActif(id, actif) {
+            await fetch(`/api/users/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ actif })
+            });
+            await chargerUtilisateurs();
+        }
+
+        async function supprimerUser(id) {
+            const res = await fetch(`/api/users/${id}`, { method: 'DELETE' });
+            if (res.ok) await chargerUtilisateurs();
+        }
+    </script>
+</body>
+</html>
