@@ -105,20 +105,30 @@
         }
         .msg-meta { font-size: 0.72rem; opacity: 0.75; margin-bottom: 0.2rem; display: flex; justify-content: space-between; gap: 1rem; }
         .chat-form {
-            display: flex; gap: 0.75rem; padding: 1rem 1.5rem; border-top: 1px solid var(--border); background: #fff;
+            display: flex; align-items: center; gap: 0.65rem; padding: 1rem 1.5rem; border-top: 1px solid var(--border); background: #fff;
         }
         .chat-form input {
             flex: 1; padding: 0.7rem 1rem; border: 1px solid var(--border); border-radius: 999px; outline: none; font-size: 0.95rem;
         }
         .chat-form input:focus { border-color: var(--primary); }
-        .chat-form button { width: auto; border-radius: 999px; padding: 0.7rem 1.5rem; }
-        .btn-attach {
+        .chat-form button[type="submit"] { width: auto; border-radius: 999px; padding: 0.7rem 1.5rem; }
+        .btn-attach, .btn-mic {
             background: #e2e8f0; color: var(--text-main); border: none; border-radius: 50%;
             width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;
-            cursor: pointer; font-size: 1.15rem; flex-shrink: 0;
+            cursor: pointer; font-size: 1.15rem; flex-shrink: 0; padding: 0;
         }
-        .btn-attach:hover { background: #cbd5e1; }
+        .btn-attach:hover, .btn-mic:hover { background: #cbd5e1; }
+        .btn-mic.recording {
+            background: var(--danger); color: white;
+            animation: pulse 1.2s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
         .msg-img { max-width: 240px; max-height: 240px; border-radius: 8px; margin-top: 0.35rem; display: block; cursor: pointer; }
+        .msg-audio { margin-top: 0.35rem; max-width: 240px; height: 38px; display: block; }
         .msg-file {
             display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.35rem;
             padding: 0.4rem 0.7rem; border-radius: 8px; background: rgba(0,0,0,0.08);
@@ -194,8 +204,9 @@
             </header>
             <div id="messagesBox" class="messages-box"></div>
             <form id="formMsg" class="chat-form">
-                <input type="file" id="inputFile" class="hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip">
+                <input type="file" id="inputFile" class="hidden" accept="image/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip">
                 <button type="button" class="btn-attach" title="Envoyer une photo ou un document" onclick="document.getElementById('inputFile').click()">📎</button>
+                <button type="button" id="btnMic" class="btn-mic" title="Enregistrer un message vocal">🎤</button>
                 <input type="text" id="inputMsg" placeholder="Écrivez votre message..." autocomplete="off" maxlength="2000">
                 <button type="submit" class="btn">Envoyer</button>
             </form>
@@ -288,6 +299,14 @@
         function getUserName(id) {
             const u = usersList.find(x => Number(x.id) === Number(id));
             return u ? u.nom : `Utilisateur #${id}`;
+        }
+
+        function ajouterNotification(texte) {
+            const div = document.createElement('div');
+            div.className = 'msg notif';
+            div.textContent = texte;
+            messagesBox.appendChild(div);
+            messagesBox.scrollTop = messagesBox.scrollHeight;
         }
 
         // 1. CONNEXION (formLogin.onsubmit)
@@ -409,8 +428,11 @@
             let mediaHtml = '';
             if (m.fichierUrl) {
                 const isImage = /\.(png|jpe?g|gif|webp|bmp)$/i.test(m.fichierUrl);
+                const isAudio = /\.(webm|ogg|mp3|wav|m4a)$/i.test(m.fichierUrl);
                 if (isImage) {
                     mediaHtml = `<a href="${m.fichierUrl}" target="_blank" rel="noopener"><img src="${m.fichierUrl}" alt="${m.fichierNom || 'image'}" class="msg-img"></a>`;
+                } else if (isAudio) {
+                    mediaHtml = `<audio controls src="${m.fichierUrl}" class="msg-audio"></audio>`;
                 } else {
                     mediaHtml = `<a href="${m.fichierUrl}" target="_blank" rel="noopener" download="${m.fichierNom || ''}" class="msg-file">📄 ${m.fichierNom || 'Télécharger le document'}</a>`;
                 }
@@ -429,28 +451,75 @@
             messagesBox.appendChild(div);
             messagesBox.scrollTop = messagesBox.scrollHeight;
         }
-        // 6. ENVOI DE MESSAGE OU DE FICHIER (formMsg.onsubmit)
-        const inputFile = document.getElementById('inputFile');
 
-        inputFile.onchange = async () => {
-            if (!inputFile.files.length) return;
+        // 6. ENVOI DE MESSAGE, FICHIER OU VOCAL
+        const inputFile = document.getElementById('inputFile');
+        const btnMic = document.getElementById('btnMic');
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let isRecording = false;
+
+        async function envoyerFichier(file, texte = '') {
             const formData = new FormData();
-            formData.append('fichier', inputFile.files[0]);
+            formData.append('fichier', file);
             formData.append('conversation', activeConv);
-            formData.append('texte', inputMsg.value.trim());
+            formData.append('texte', texte);
 
             try {
                 const res = await fetch('/api/upload', { method: 'POST', body: formData });
                 if (!res.ok) {
                     const data = await res.json();
                     ajouterNotification(data.message || 'Erreur lors de l’envoi du fichier.');
-                } else {
+                } else if (texte) {
                     inputMsg.value = '';
                 }
             } catch (err) {
                 ajouterNotification('Erreur réseau lors de l’envoi du fichier.');
             }
+        }
+
+        inputFile.onchange = async () => {
+            if (!inputFile.files.length) return;
+            await envoyerFichier(inputFile.files[0], inputMsg.value.trim());
             inputFile.value = '';
+        };
+
+        // Gestion de l'enregistrement vocal
+        btnMic.onclick = async () => {
+            if (!isRecording) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorder = new MediaRecorder(stream);
+                    audioChunks = [];
+
+                    mediaRecorder.ondataavailable = (e) => {
+                        if (e.data.size > 0) audioChunks.push(e.data);
+                    };
+
+                    mediaRecorder.onstop = async () => {
+                        const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                        const audioFile = new File([blob], `vocal-${Date.now()}.webm`, { type: 'audio/webm' });
+                        await envoyerFichier(audioFile, '');
+                        stream.getTracks().forEach(t => t.stop());
+                    };
+
+                    mediaRecorder.start();
+                    isRecording = true;
+                    btnMic.classList.add('recording');
+                    btnMic.title = 'Cliquez pour arrêter et envoyer le vocal';
+                    btnMic.textContent = '⏹';
+                    inputMsg.placeholder = 'Enregistrement vocal en cours...';
+                } catch (err) {
+                    ajouterNotification('Accès au micro refusé ou indisponible.');
+                }
+            } else {
+                mediaRecorder.stop();
+                isRecording = false;
+                btnMic.classList.remove('recording');
+                btnMic.title = 'Enregistrer un message vocal';
+                btnMic.textContent = '🎤';
+                inputMsg.placeholder = 'Écrivez votre message...';
+            }
         };
 
         formMsg.onsubmit = (e) => {
